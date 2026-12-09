@@ -1,0 +1,61 @@
+# Single source of truth for the experiment grid. Paths are relative to the repo root.
+paths:
+  annotations: data/annotations          # POPE + RePOPE JSONL files
+  pope_images: data/coco/val2014         # the 500 POPE images (original COCO JPEGs)
+  train_images: data/coco/train2014      # val pool + LoRA pool (train2014 only, no overlap with POPE)
+  coco_ann: data/coco/annotations        # instances_{train,val}2014.json
+  splits: data/splits                    # val.csv / lora_train.csv built by scripts/build_splits.py
+  scores: results/scores
+  tables: results/tables
+  figures: results/figures
+
+splits:
+  seed: 0
+  n_val_images: 300        # -> ~5.4k questions, used to tune tau and VCD alpha
+  n_train_images: 4000     # -> ~72k questions for LoRA (sub-sample with --max-examples)
+  min_objects: 3           # POPE used images with >= 3 annotated objects
+  n_pos: 3
+
+scoring:
+  batch_size: 8            # T4 + 2B fp16; lower for 4B
+  vcd_step: 500            # VCD noise step out of 1000
+  # Views scored per prompt. "+vcd" partners are added automatically for prompts in vcd_prompts.
+  test_views:
+    plain: [clean, corruptions]
+    conservative: [clean, corruptions]
+    two_stage: [clean, "gaussian_blur@3", "gaussian_noise@3", "jpeg@3", "occlusion@3", "brightness@3"]
+  val_views: [clean]
+  vcd_prompts: [plain]
+
+analysis:
+  vcd_alphas: [0.0, 0.25, 0.5, 1.0, 2.0, 3.0]
+  alpha_criterion: acc     # acc | f1 | auroc, on clean validation at tau = 0
+  n_boot: 1000
+  seed: 0
+
+# Methods compared in E2-E4. run_tag = folder under results/scores.
+methods:
+  - {name: baseline,        run_tag: qwen3vl-2b, prompt: plain}
+  - {name: threshold_ctrl,  run_tag: qwen3vl-2b, prompt: plain, tau: yes50}
+  - {name: conservative,    run_tag: qwen3vl-2b, prompt: conservative}
+  - {name: two_stage,       run_tag: qwen3vl-2b, prompt: two_stage}
+  - {name: vcd,             run_tag: qwen3vl-2b, prompt: plain, vcd: true}
+  - {name: lora_llm_s0,     run_tag: qwen3vl-2b-lora-llm-s0, prompt: plain}
+  - {name: lora_llm_s1,     run_tag: qwen3vl-2b-lora-llm-s1, prompt: plain}
+  - {name: lora_llm_s2,     run_tag: qwen3vl-2b-lora-llm-s2, prompt: plain}
+  # E3: every method again with its own validation-tuned threshold
+  - {name: conservative+tau, run_tag: qwen3vl-2b, prompt: conservative, tau: yes50}
+  - {name: two_stage+tau,    run_tag: qwen3vl-2b, prompt: two_stage, tau: yes50}
+  - {name: vcd+tau,          run_tag: qwen3vl-2b, prompt: plain, vcd: true, tau: yes50}
+
+lora:
+  rank: 16
+  alpha: 32
+  dropout: 0.05
+  lr: 1.0e-4
+  epochs: 1
+  batch_size: 4
+  grad_accum: 4
+  warmup_ratio: 0.03
+  max_examples: 30000
+  seeds: [0, 1, 2]
